@@ -12,6 +12,7 @@ function ConfirmContent() {
     return crypto.randomUUID();
   });
   const [status, setStatus] = useState<PaymentStatus>('PENDING');
+  const [isLoading, setIsLoading] = useState(false);
 
   const bank = searchParams.get('bank') || 'BCEL';
   const recipient = searchParams.get('recipient') || '';
@@ -19,16 +20,23 @@ function ConfirmContent() {
   const note = searchParams.get('note') || '';
 
   useEffect(() => {
-    // Subscribe to payment events via SSE
-    const eventSource = subscribeToPaymentEvents(transactionId, (event) => {
-      setStatus(event.status);
-      if (event.status === 'PAID') {
-        // Navigate to success page or show success message
-        setTimeout(() => {
-          router.push(`/status?transactionId=${transactionId}&status=${event.status}`);
-        }, 1000);
+    // Subscribe to payment events via SSE (with error handling)
+    const eventSource = subscribeToPaymentEvents(
+      transactionId,
+      (event) => {
+        setStatus(event.status);
+        if (event.status === 'PAID') {
+          // Navigate to success page or show success message
+          setTimeout(() => {
+            router.push(`/status?transactionId=${transactionId}&status=${event.status}`);
+          }, 1000);
+        }
+      },
+      (error) => {
+        console.warn('SSE connection error - continuing without real-time updates');
+        // Don't block the UI if SSE fails
       }
-    });
+    );
 
     return () => {
       eventSource.close();
@@ -36,13 +44,24 @@ function ConfirmContent() {
   }, [transactionId, router]);
 
   const handleConfirm = async () => {
+    setIsLoading(true);
     try {
       // Mark payment as paid (for testing)
       await markPaymentAsPaid({ transactionId });
       setStatus('PAID');
       router.push(`/status?transactionId=${transactionId}&status=PAID`);
-    } catch (error) {
+    } catch (error: any) {
       console.error('Error confirming payment:', error);
+      setIsLoading(false);
+      // Still navigate to status page even if API call fails
+      // (for testing purposes, we can simulate the payment)
+      const shouldContinue = confirm(
+        `Payment API error: ${error.message || 'Network timeout'}\n\n` +
+        'Would you like to continue to the status page anyway?'
+      );
+      if (shouldContinue) {
+        router.push(`/status?transactionId=${transactionId}&status=PENDING`);
+      }
     }
   };
 
@@ -122,9 +141,10 @@ function ConfirmContent() {
       <div className="fixed bottom-0 left-0 right-0 p-4 bg-white border-t">
         <button
           onClick={handleConfirm}
-          className="w-full bg-orange-500 text-white py-4 rounded-lg font-semibold text-lg"
+          disabled={isLoading}
+          className="w-full bg-orange-500 text-white py-4 rounded-lg font-semibold text-lg disabled:opacity-50 disabled:cursor-not-allowed"
         >
-          ຢືນຢັນ
+          {isLoading ? 'ກຳລັງດຳເນີນການ...' : 'ຢືນຢັນ'}
         </button>
       </div>
       <div className="h-20" /> {/* Spacer for fixed button */}

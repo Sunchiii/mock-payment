@@ -19,17 +19,31 @@ function StatusContent() {
     // Option 1: Use SSE (Server-Sent Events) - only if not polling
     let eventSource: EventSource | null = null;
     if (!isPolling) {
-      eventSource = subscribeToPaymentEvents(transactionId, (event) => {
-        setStatus(event.status);
-        if (event.status === 'PAID' || event.status === 'FAILED') {
-          eventSource?.close();
+      eventSource = subscribeToPaymentEvents(
+        transactionId,
+        (event) => {
+          setStatus(event.status);
+          if (event.status === 'PAID' || event.status === 'FAILED') {
+            eventSource?.close();
+          }
+        },
+        (error) => {
+          console.warn('SSE connection failed, consider using polling mode');
+          // Optionally switch to polling on SSE failure
         }
-      });
+      );
     }
 
     // Option 2: Polling (fallback or alternative)
     let pollingInterval: NodeJS.Timeout | null = null;
     if (isPolling) {
+      // Initial poll
+      getPaymentStatus(transactionId).then((response) => {
+        setStatus(response.status);
+      }).catch((error) => {
+        console.error('Error polling payment status:', error);
+      });
+
       pollingInterval = setInterval(async () => {
         try {
           const response = await getPaymentStatus(transactionId);
@@ -39,6 +53,7 @@ function StatusContent() {
           }
         } catch (error) {
           console.error('Error polling payment status:', error);
+          // Continue polling even on error (might be temporary network issue)
         }
       }, 2000); // Poll every 2 seconds
     }
